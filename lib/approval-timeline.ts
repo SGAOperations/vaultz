@@ -227,6 +227,20 @@ const WAITING_STEP: Partial<
   APPROVED: 'vpoa',
 };
 
+// A step that will need approving again, as it shows before anyone acts.
+function awaitingAgain(
+  request: TimelineRequest,
+  step: TimelineStep,
+): TimelineStep {
+  const detail =
+    step.key === 'purchaser'
+      ? name(request.purchaser)
+      : step.key === 'head' && request.allocation?.allocationGroup
+        ? `Head of ${request.allocation.allocationGroup.name}`
+        : null;
+  return { ...step, state: 'upcoming', detail, at: null, note: null };
+}
+
 // Where the request stands: the step its status is waiting on, or for a
 // request sent back or ended, the first step not yet passed. Earlier steps
 // with no recorded approval (requests from before a step existed) show as
@@ -289,6 +303,11 @@ function markFrontier(
       break;
     case 'NEEDS_REVISION':
       frontier = ending('sentBack', last('SENT_BACK'), 'Sent back');
+      // A send-back voids the approvals before it: the resubmission goes
+      // through every step again.
+      for (let i = 1; i < at; i++)
+        if (steps[i].state === 'done')
+          steps[i] = awaitingAgain(request, steps[i]);
       break;
     case 'REJECTED':
       frontier = ending('ended', last('REJECTED'), 'Rejected');
