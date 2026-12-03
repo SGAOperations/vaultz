@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const MARKERS: Record<
   TimelineState,
-  { icon: LucideIcon | null; className: string }
+  { icon: LucideIcon | null; className: string; iconClassName?: string }
 > = {
   done: {
     icon: Check,
@@ -34,6 +34,9 @@ const MARKERS: Record<
   },
   sentBack: {
     icon: CornerUpLeft,
+    // The arrow's weight sits up and left of its box; nudge it to look
+    // centered.
+    iconClassName: 'translate-x-px translate-y-[1.5px]',
     className: 'border-warning bg-warning/10 text-warning',
   },
   ended: {
@@ -43,7 +46,7 @@ const MARKERS: Record<
 };
 
 function Marker({ state }: { state: TimelineState }) {
-  const { icon: Icon, className } = MARKERS[state];
+  const { icon: Icon, className, iconClassName } = MARKERS[state];
   return (
     <span
       className={cn(
@@ -51,7 +54,7 @@ function Marker({ state }: { state: TimelineState }) {
         className,
       )}
     >
-      {Icon && <Icon className="size-3.5" />}
+      {Icon && <Icon className={cn('size-3.5', iconClassName)} />}
       {state === 'current' && (
         <span className="bg-primary size-2 animate-pulse rounded-full" />
       )}
@@ -145,10 +148,16 @@ export function ApprovalTimeline({
               step={step}
               last={i === steps.length - 1}
               // Filled up to wherever the request has reached, through any
-              // skipped steps on the way.
+              // skipped steps on the way. A send-back resets the chain, so
+              // nothing leads to it.
               passed={steps
                 .slice(i + 1)
-                .some((s) => s.state !== 'upcoming' && s.state !== 'skipped')}
+                .some(
+                  (s) =>
+                    s.state === 'done' ||
+                    s.state === 'current' ||
+                    s.state === 'ended',
+                )}
             />
           ))}
         </ol>
