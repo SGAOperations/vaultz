@@ -60,7 +60,6 @@ import {
   parseDateOnly,
 } from '@/lib/utils';
 
-import { useCurrentUserId } from '@/components/providers/current-user-provider';
 import {
   Dialog,
   DialogContent,
@@ -72,7 +71,6 @@ import {
 
 import { DateTime } from './date-time';
 import { ProcessProgress } from './process-progress';
-import { EditOnly } from './providers/capabilities-provider';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Combobox } from './ui/combobox';
@@ -187,6 +185,9 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
   const [isEditing, setIsEditing] = useState(isCreateMode);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [filesUploaded, setFilesUploaded] = useState<string[]>([]);
+  const [receiptsToDisplay, setReceiptsToDisplay] = useState<string[]>(
+    purchase?.receipts || [],
+  );
   const [pendingYearId, setPendingYearId] = useState<string | null>(null);
   const [yearWarningOpen, setYearWarningOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(
@@ -248,11 +249,10 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
     [purchasedAt],
   );
 
-  const currentUserId = useCurrentUserId();
   const form = useForm({
     resolver: zodResolver(schema),
     values: {
-      userId: purchase?.userId || currentUserId || '',
+      userId: purchase?.userId || '',
       categoryId:
         purchase?.categoryId ||
         defaultCategoryId ||
@@ -270,10 +270,6 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
   });
   const isSubmitting = form.formState.isSubmitting;
   const watchedYearId = useWatch({ control: form.control, name: 'yearId' });
-  // The receipts that will be saved; derived from the form so the list can't
-  // drift from this purchase's own receipts.
-  const receiptsToDisplay =
-    useWatch({ control: form.control, name: 'receipts' }) ?? [];
 
   function handleYearChange(yearId: string) {
     if (!yearId || yearId === activeYearId) {
@@ -334,6 +330,7 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
             });
             form.reset();
             setFilesUploaded([]);
+            setReceiptsToDisplay([]);
             setOpen(false);
           },
         },
@@ -392,6 +389,7 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
       'receipts',
       currentReceipts.filter((r) => r !== receiptKey),
     );
+    setReceiptsToDisplay((prev) => prev.filter((r) => r !== receiptKey));
   }
 
   function handleCancel() {
@@ -399,6 +397,7 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
       setOpen(false);
       form.reset();
       setFilesUploaded([]);
+      setReceiptsToDisplay([]);
       setShowAdvanced(false);
       return;
     }
@@ -420,6 +419,7 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
       excludeFromTotal: purchase!.excludeFromTotal,
       notes: purchase!.notes ?? '',
     });
+    setReceiptsToDisplay(purchase!.receipts);
     setFilesUploaded([]);
   }
 
@@ -453,6 +453,7 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
       setIsEditing(isCreateMode);
       setConfirmDelete(false);
       form.reset();
+      setReceiptsToDisplay(purchase?.receipts || []);
       setFilesUploaded([]);
       setShowAdvanced(!!(purchase && purchase.yearId !== activeYearId));
     }
@@ -842,6 +843,10 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
                                   ...currentReceipts,
                                   ...newReceipts,
                                 ]);
+                                setReceiptsToDisplay((prev) => [
+                                  ...prev,
+                                  ...newReceipts,
+                                ]);
                                 setFilesUploaded((prev) => [
                                   ...prev,
                                   ...data.map((d) => d.name),
@@ -1200,14 +1205,12 @@ export function PurchaseDialog(props: PurchaseDialogProps) {
                 />
               </div>
 
-              <EditOnly>
-                <div className="flex gap-2">
-                  <Button onClick={() => setIsEditing(true)} className="flex-1">
-                    <Pencil className="mr-2 h-4 w-4" />
-                    Edit
-                  </Button>
-                </div>
-              </EditOnly>
+              <div className="flex gap-2">
+                <Button onClick={() => setIsEditing(true)} className="flex-1">
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Edit
+                </Button>
+              </div>
             </>
           )}
         </DialogContent>

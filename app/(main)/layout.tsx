@@ -1,17 +1,12 @@
-import { redirect } from 'next/navigation';
-
-import { getRequestAccess } from '@/prisma/services/request-access';
+'use client';
 
 import { ContextGuard } from '@/components/context-guard';
 
-// Leadership positions without view access only get the request page.
-export default async function MainLayout({
+export default function MainLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  if (!(await getRequestAccess()).canView) redirect('/requests');
-
   return (
     <>
       <ContextGuard />

@@ -6,13 +6,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-const numberFormatter = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 function formatAbsoluteNumber(value: number) {
-  return numberFormatter.format(value);
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 export function formatNumber(value: number) {
@@ -139,32 +135,4 @@ export async function handleError<T>(
   } finally {
     if (options.onFinish) await options.onFinish();
   }
-}
-
-export interface DesignationGroup<T> {
-  designationId: string;
-  title: string;
-  items: T[];
-}
-
-// Expects rows already ordered by designation, so consecutive rows share a group.
-export function groupByDesignation<
-  T extends {
-    designationId: string;
-    designationCode: string;
-    designationName: string;
-  },
->(rows: T[]): DesignationGroup<T>[] {
-  const groups: DesignationGroup<T>[] = [];
-  for (const row of rows) {
-    const last = groups.at(-1);
-    if (last?.designationId === row.designationId) last.items.push(row);
-    else
-      groups.push({
-        designationId: row.designationId,
-        title: `DN${row.designationCode} · ${row.designationName}`,
-        items: [row],
-      });
-  }
-  return groups;
 }

@@ -16,13 +16,12 @@ import {
 
 import { getAllocationGroupWithStats } from '@/prisma/services/allocation-groups';
 
-import { cn, formatCurrency, formatNumber } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 
 import { CreateAllocationDialog } from '@/components/create-allocation-dialog';
 import { EditAllocationDialog } from '@/components/edit-allocation-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { EditOnly } from '@/components/providers/capabilities-provider';
 import { CreatePurchaseDialog } from '@/components/purchase-dialog';
 import { SectionHeader } from '@/components/section-header';
 import { StatCards } from '@/components/stat-card';
@@ -65,32 +64,23 @@ export function Content({ allocationGroupId }: ContentProps) {
         description={description}
         actions={
           <div className="flex gap-2">
-            <EditOnly>
-              <CreatePurchaseDialog allocationGroups={[allocationGroup]} />
-            </EditOnly>
+            <CreatePurchaseDialog allocationGroups={[allocationGroup]} />
             <Link href={`/purchases?allocationGroup=${allocationGroupId}`}>
               <Button variant="outline" className="gap-2">
                 <ShoppingCart className="size-4" />
                 View Purchases
               </Button>
             </Link>
-            <EditOnly>
-              <CreateAllocationDialog
-                trigger={
-                  <Button variant="outline" className="gap-2">
-                    <Layers className="size-4" />
-                    Create Allocation
-                  </Button>
-                }
-                designationId={allocationGroup.designationId}
-                allocationGroupId={allocationGroup.id}
-                queryKey={[
-                  'allocation-group',
-                  allocationGroupId,
-                  selectedPeriod?.id,
-                ]}
-              />
-            </EditOnly>
+            <CreateAllocationDialog
+              trigger={
+                <Button variant="outline" className="gap-2">
+                  <Layers className="size-4" />
+                  Create Allocation
+                </Button>
+              }
+              designationId={allocationGroup.designationId}
+              allocationGroupId={allocationGroup.id}
+            />
           </div>
         }
       />
@@ -104,21 +94,6 @@ export function Content({ allocationGroupId }: ContentProps) {
           total={allocationGroup.totalAmount}
           spent={allocationGroup.totalSpent}
         />
-        {allocationGroup.openRequestCount > 0 && (
-          <p className="text-muted-foreground text-sm">
-            <Link href="/requests" className="text-primary hover:underline">
-              {allocationGroup.openRequestCount} open purchase{' '}
-              {allocationGroup.openRequestCount === 1 ? 'request' : 'requests'}
-            </Link>{' '}
-            commit {formatCurrency(allocationGroup.totalCommitted)}, leaving{' '}
-            {formatCurrency(
-              allocationGroup.totalAmount -
-                allocationGroup.totalSpent -
-                allocationGroup.totalCommitted,
-            )}{' '}
-            available.
-          </p>
-        )}
       </div>
 
       <SectionHeader title="Allocations" />
@@ -189,27 +164,25 @@ export function Content({ allocationGroupId }: ContentProps) {
                   </div>
                 </Card>
               </Link>
-              <EditOnly>
-                <div className="absolute top-3 right-3">
-                  <EditAllocationDialog
-                    allocation={allocation}
-                    queryKey={[
-                      'allocation-group',
-                      allocationGroupId,
-                      selectedPeriod?.id,
-                    ]}
-                    trigger={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 opacity-0 transition-opacity group-hover:opacity-100"
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                    }
-                  />
-                </div>
-              </EditOnly>
+              <div className="absolute top-3 right-3">
+                <EditAllocationDialog
+                  allocation={allocation}
+                  queryKey={[
+                    'allocation-group',
+                    allocationGroupId,
+                    selectedPeriod?.id,
+                  ]}
+                  trigger={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 opacity-0 transition-opacity group-hover:opacity-100"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  }
+                />
+              </div>
             </div>
           ))}
         </div>
