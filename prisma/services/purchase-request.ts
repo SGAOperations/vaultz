@@ -514,6 +514,7 @@ export async function getApprovalOptions(): Promise<
     wholeIndexes: RequestFormOptions['wholeIndexes'];
     methods: { id: string; name: string; requiresPurchaser: boolean }[];
     users: PersonName[];
+    purchasers: PersonName[];
   }>
 > {
   const access = await requireRequestAccess();
@@ -538,6 +539,7 @@ export async function getApprovalOptions(): Promise<
     wholeIndexes: options.wholeIndexes,
     methods,
     users,
+    purchasers: options.purchasers,
   };
 }
 
@@ -834,12 +836,21 @@ export async function purchaserApprovePurchaseRequest({
   if ('error' in loaded) return loaded;
   const { access, request } = loaded;
 
-  // A head step covered or skipped at submission left no head position.
-  const stage = await purchaserApprovalStage({
-    headPositionKey: request.headPositionKey,
-    purchaserIsHead: holdsHead(access, request),
-    lookupHolders: headHolders,
-  });
+  // A head step covered or skipped at submission left no head position, and
+  // one already passed (a request sent to a purchaser after recoding) isn't
+  // asked again.
+  const headPassed = await headPassedThisRound(id);
+  const stage = headPassed
+    ? ({
+        status: 'PENDING',
+        headPositionKey: request.headPositionKey,
+        events: [],
+      } satisfies Stage)
+    : await purchaserApprovalStage({
+        headPositionKey: request.headPositionKey,
+        purchaserIsHead: holdsHead(access, request),
+        lookupHolders: headHolders,
+      });
 
   const ok = await prisma.$transaction(async (tx) => {
     const moved = await transition(tx, {
@@ -879,6 +890,22 @@ export async function purchaserApprovePurchaseRequest({
   );
   revalidateRequest(id);
   return { id };
+}
+
+// Whether the head step was approved or skipped since the latest submission.
+async function headPassedThisRound(requestId: string): Promise<boolean> {
+  const events = await prisma.purchaseRequestEvent.findMany({
+    where: {
+      requestId,
+      type: { in: ['SUBMITTED', 'EDITED', 'HEAD_APPROVED', 'HEAD_SKIPPED'] },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { type: true },
+    take: 1,
+  });
+  return (
+    events[0]?.type === 'HEAD_APPROVED' || events[0]?.type === 'HEAD_SKIPPED'
+  );
 }
 
 export async function headApprovePurchaseRequest({
@@ -983,6 +1010,95 @@ export async function sendBackPurchaseRequest({
   return { id };
 }
 
+// An approver who recodes a request to a reimbursement names its E-Board
+// purchaser, who then approves it before it comes back for approval. A head
+// who already approved isn't asked again.
+export async function sendToPurchaserPurchaseRequest({
+  id,
+  purchaserId,
+  note,
+  processTemplateId,
+  allocationId,
+  designationId,
+}: {
+  id: string;
+  purchaserId: string;
+  note?: string;
+  processTemplateId: string;
+  allocationId?: string;
+  designationId?: string;
+}): Promise<ResponseType<{ id: string }>> {
+  const loaded = await loadForAction(id, 'approve');
+  if ('error' in loaded) return loaded;
+  const { access, request } = loaded;
+  if (request.purchaserId)
+    return {
+      error:
+        'This request already names an E-Board purchaser. Send it back to change them.',
+    };
+
+  const [coding, purchaser] = await Promise.all([
+    resolveCoding(
+      request,
+      { processTemplateId, allocationId, designationId },
+      { requireCategory: false },
+    ),
+    prisma.user.findFirst({
+      where: { id: purchaserId, deletedAt: null, isEBoardPurchaser: true },
+      select: { id: true, first: true, last: true },
+    }),
+  ]);
+  if ('error' in coding) return coding;
+  if (!coding.requiresPurchaser)
+    return { error: 'Only a reimbursement goes to an E-Board purchaser.' };
+  if (!purchaser)
+    return { error: 'The purchaser must be an Executive Board member.' };
+
+  const changes = [
+    ...coding.changes,
+    `E-Board purchaser: ${purchaser.first} ${purchaser.last}`,
+    ...(note?.trim() ? [`Note: ${note.trim()}`] : []),
+  ];
+  const ok = await prisma.$transaction((tx) =>
+    transition(tx, {
+      id,
+      from: request.status,
+      event: 'RECODED',
+      actorId: access.user.id,
+      note: changes.join('\n'),
+      data: {
+        status: 'PURCHASER_REVIEW',
+        purchaserId: purchaser.id,
+        allocationId: coding.allocationId,
+        designationId: coding.designationId,
+        yearId: coding.yearId,
+        processTemplateId: coding.templateId,
+        escalatedAt: null,
+        escalationNotifiedAt: null,
+        escalationNotifyError: null,
+      },
+    }),
+  );
+  if (!ok) return STALE_ERROR;
+
+  await queueNotices(access, id, [
+    ...purchaserNotice(
+      access,
+      { purchaserId: purchaser.id },
+      'Purchase request changed to a reimbursement, needs your approval as purchaser',
+      note,
+    ).map((n) => ({ ...n, footer: PURCHASER_RULE })),
+    ...requesterNotice(
+      access,
+      request,
+      `Your purchase request was changed to a reimbursement with ${purchaser.first} ${purchaser.last} as E-Board purchaser`,
+      note,
+    ),
+  ]);
+  revalidateRequest(id);
+  return { id };
+}
+
 export async function approvePurchaseRequest({
   id,
   note,
@@ -1013,6 +1129,12 @@ export async function approvePurchaseRequest({
     designationId,
   });
   if ('error' in coding) return coding;
+  // A reimbursement needs its E-Board purchaser's approval first.
+  if (coding.requiresPurchaser && !request.purchaserId)
+    return {
+      error:
+        'A reimbursement needs an E-Board purchaser. Send it to one before approving.',
+    };
   const userId = await resolveRecordedUser(
     request,
     coding.requiresPurchaser,
@@ -1143,6 +1265,8 @@ async function resolveCoding(
     allocationId?: string;
     designationId?: string;
   },
+  // Routing to a purchaser leaves the category for the final approval.
+  { requireCategory = true }: { requireCategory?: boolean } = {},
 ): Promise<
   ResponseType<{
     categoryId: string;
@@ -1215,9 +1339,9 @@ async function resolveCoding(
   } else if (allocation) yearId = allocation.period.yearId;
 
   // The approver categorizes the purchase; requesters don't.
-  if (!categoryId || !category)
+  if (requireCategory && (!categoryId || !category))
     return { error: 'Choose a category for the purchase.' };
-  if (category.designationId !== designationId)
+  if (category && category.designationId !== designationId)
     return { error: "That category does not belong to the request's index." };
   if (templateId && !template)
     return {
@@ -1240,7 +1364,7 @@ async function resolveCoding(
     );
 
   return {
-    categoryId,
+    categoryId: categoryId ?? '',
     allocationId,
     designationId,
     yearId,

@@ -391,3 +391,46 @@ describe('buildApprovalTimeline sent back by the VPOA', () => {
     });
   });
 });
+
+describe('buildApprovalTimeline after a send-back', () => {
+  it('clears the approvals before it, since they must be given again', () => {
+    const steps = buildApprovalTimeline(
+      request({
+        status: 'NEEDS_REVISION',
+        events: [
+          event('SUBMITTED', dana),
+          event('PURCHASER_APPROVED', pat),
+          event('HEAD_APPROVED', riley),
+          event('SENT_BACK', casey, 'Cookies are out of stock'),
+        ],
+      }),
+    );
+    expect(steps.map((s) => `${s.key}: ${s.state}`)).toEqual([
+      'submitted: done',
+      'purchaser: upcoming',
+      'head: upcoming',
+      'comptroller: sentBack',
+      'vpoa: upcoming',
+    ]);
+    expect(steps[1]).toMatchObject({ detail: 'Pat Purchaser', at: null });
+    expect(steps[2]).toMatchObject({ detail: 'Head of Marketing', at: null });
+  });
+
+  it('keeps steps the requester covers skipped', () => {
+    const steps = buildApprovalTimeline(
+      request({
+        status: 'NEEDS_REVISION',
+        purchaser: dana,
+        events: [
+          event('SUBMITTED', dana),
+          event('PURCHASER_APPROVED', dana, 'The requester is the purchaser.'),
+          event('SENT_BACK', riley, 'Get a second quote'),
+        ],
+      }),
+    );
+    expect(steps.slice(1, 3).map((s) => s.state)).toEqual([
+      'skipped',
+      'sentBack',
+    ]);
+  });
+});

@@ -5,7 +5,10 @@ import { useMemo, useState } from 'react';
 
 import { Check, Loader2 } from 'lucide-react';
 
-import { approvePurchaseRequest } from '@/prisma/services/purchase-request';
+import {
+  approvePurchaseRequest,
+  sendToPurchaserPurchaseRequest,
+} from '@/prisma/services/purchase-request';
 
 import { WHOLE_INDEX, chargeableIndexes } from '@/lib/purchase-request';
 import {
@@ -35,6 +38,7 @@ export interface ApprovalOptions {
   wholeIndexes: RequestFormOptions['wholeIndexes'];
   methods: { id: string; name: string; requiresPurchaser: boolean }[];
   users: PersonName[];
+  purchasers: PersonName[];
 }
 
 interface ApproveDialogProps {
@@ -81,7 +85,11 @@ export function ApproveDialog({
   const isReimbursement =
     options.methods.find((m) => m.id === templateId)?.requiresPurchaser ??
     false;
-  const picksRecordedUser = !(isReimbursement && request.purchaser);
+  // Recoding to a reimbursement with no purchaser sends it to one to approve
+  // first, rather than approving it.
+  const needsPurchaser = isReimbursement && !request.purchaser;
+  const picksRecordedUser = !isReimbursement;
+  const [purchaserId, setPurchaserId] = useState('');
 
   const division = useMemo(
     () => options.divisions.find((d) => d.id === divisionId),
@@ -109,6 +117,29 @@ export function ApproveDialog({
     setIndexId(id);
     const only = options.divisions.filter((d) => d.designationId === id);
     changeDivision(only.length === 1 ? only[0].id : '');
+  }
+
+  async function sendToPurchaser() {
+    setBusy(true);
+    const result = await handleError(
+      sendToPurchaserPurchaseRequest({
+        id: request.id,
+        purchaserId,
+        note: conditions.trim(),
+        allocationId: isWholeIndex ? '' : allocationId,
+        designationId: indexId,
+        processTemplateId: templateId,
+      }),
+      {
+        toast: {
+          loading: 'Sending...',
+          success: 'Sent to the E-Board purchaser',
+        },
+      },
+    ).finally(() => setBusy(false));
+    if (isError(result)) return;
+    setOpen(false);
+    router.refresh();
   }
 
   async function approve() {
@@ -147,17 +178,19 @@ export function ApproveDialog({
         <DialogHeader>
           <DialogTitle>Approve request</DialogTitle>
           <DialogDescription>
-            {[
-              skipping,
-              picksRecordedUser
-                ? 'Approving creates a purchase, dated today, for the requested amount, recorded under the person you choose.'
-                : 'Approving creates a purchase for the E-Board purchaser, dated today, for the requested amount, so they can go ahead right away.',
-              isVpoa
-                ? 'Your approval also counts as your sign-off.'
-                : 'The VPOA signs off on it afterward.',
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            {needsPurchaser
+              ? 'A reimbursement needs an E-Board purchaser. Choose one: the request goes to them to approve, then back to the Comptroller to approve. The category is set then.'
+              : [
+                  skipping,
+                  picksRecordedUser
+                    ? 'Approving creates a purchase, dated today, for the requested amount, recorded under the person you choose.'
+                    : 'Approving creates a purchase for the E-Board purchaser, dated today, for the requested amount, so they can go ahead right away.',
+                  isVpoa
+                    ? 'Your approval also counts as your sign-off.'
+                    : 'The VPOA signs off on it afterward.',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
           </DialogDescription>
         </DialogHeader>
 
@@ -221,7 +254,7 @@ export function ApproveDialog({
                 ]}
               />
             </div>
-            <div className="flex flex-col gap-2">
+            <div className={needsPurchaser ? 'hidden' : 'flex flex-col gap-2'}>
               <Label>Category</Label>
               <Combobox
                 name="category"
@@ -256,6 +289,25 @@ export function ApproveDialog({
             </div>
           </div>
 
+          {needsPurchaser && (
+            <div className="flex flex-col gap-2">
+              <Label>E-Board purchaser</Label>
+              <Combobox
+                name="purchaser"
+                value={purchaserId}
+                onChange={setPurchaserId}
+                data={[
+                  {
+                    items: options.purchasers.map((p) => ({
+                      label: `${p.first} ${p.last}`,
+                      value: p.id,
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          )}
+
           {picksRecordedUser && (
             <div className="flex flex-col gap-2">
               <Label>Record the purchase under</Label>
@@ -276,7 +328,9 @@ export function ApproveDialog({
           )}
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="approve-conditions">Conditions (optional)</Label>
+            <Label htmlFor="approve-conditions">
+              {needsPurchaser ? 'Note (optional)' : 'Conditions (optional)'}
+            </Label>
             <Textarea
               id="approve-conditions"
               value={conditions}
@@ -293,18 +347,30 @@ export function ApproveDialog({
         </div>
 
         <DialogFooter>
-          <Button
-            onClick={approve}
-            disabled={
-              busy ||
-              (!allocationId && !isWholeIndex) ||
-              !categoryId ||
-              (picksRecordedUser && !recordedUserId)
-            }
-          >
-            {busy && <Loader2 className="animate-spin" />}
-            Approve
-          </Button>
+          {needsPurchaser ? (
+            <Button
+              onClick={sendToPurchaser}
+              disabled={
+                busy || (!allocationId && !isWholeIndex) || !purchaserId
+              }
+            >
+              {busy && <Loader2 className="animate-spin" />}
+              Send to purchaser
+            </Button>
+          ) : (
+            <Button
+              onClick={approve}
+              disabled={
+                busy ||
+                (!allocationId && !isWholeIndex) ||
+                !categoryId ||
+                (picksRecordedUser && !recordedUserId)
+              }
+            >
+              {busy && <Loader2 className="animate-spin" />}
+              Approve
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
